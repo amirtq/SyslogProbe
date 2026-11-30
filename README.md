@@ -146,6 +146,14 @@ These keys work while the message list has focus:
 
 The session keeps the latest 10,000 messages in memory. Older ones drop off the list. SyslogProbe does not index, alert, or forward, and it does not write anything to disk until you export.
 
+## Mac app
+
+```bash
+python -m syslogprobe.macosapp
+```
+
+That builds `build/SyslogProbe.app`. Open the bundle to run SyslogProbe with its Dock and application-switcher icon. The `build` directory is generated and is not part of the repository.
+
 ## Tests
 
 ```bash

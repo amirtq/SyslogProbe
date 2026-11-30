@@ -37,14 +37,13 @@ def test_app_bundle_uses_logo(tmp_path):
     assert info["CFBundleIconFile"] == "AppIcon"
     assert info["CFBundleExecutable"] == "SyslogProbe"
     assert icon.read_bytes().startswith(b"icns")
+    assert (application / "Contents" / "Resources" / "syslogprobe" / "__main__.py").is_file()
     assert bundled_executable(executable)
     built = executable.stat().st_mtime_ns
     assert ensure_app(application) == application
     assert executable.stat().st_mtime_ns == built
 
-    env = os.environ.copy()
-    env["PYTHONHOME"] = sys.prefix
-    env["SYSLOGPROBE_ROOT"] = str(Path(__file__).resolve().parents[1])
+    env = {key: os.environ[key] for key in ("PATH", "HOME", "TMPDIR", "LANG", "USER") if key in os.environ}
     result = subprocess.run(
         [executable, "--help"],
         capture_output=True,

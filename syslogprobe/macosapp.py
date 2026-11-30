@@ -38,9 +38,18 @@ _STUB_SOURCE = r"""
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
 
+#include <stdlib.h>
+
+#ifndef PYTHONHOME
+#define PYTHONHOME ""
+#endif
+
 static const char *BOOT =
     "import os, sys\n"
+    "from pathlib import Path\n"
     "root = os.environ.get('SYSLOGPROBE_ROOT', '')\n"
+    "if not root:\n"
+    "    root = str(Path(sys.executable).resolve().parents[1] / 'Resources')\n"
     "if root and root not in sys.path:\n"
     "    sys.path.insert(0, root)\n"
     "from syslogprobe.__main__ import main\n"
@@ -60,6 +69,9 @@ static const char *BOOT =
 int main(int argc, char **argv) {
     PyConfig config;
     PyStatus status;
+    if (PYTHONHOME[0] != '\0') {
+        setenv("PYTHONHOME", PYTHONHOME, 0);
+    }
     PyConfig_InitPythonConfig(&config);
     config.parse_argv = 0;
     status = PyConfig_SetBytesArgv(&config, argc, argv);
@@ -98,6 +110,12 @@ def relaunch_in_app_bundle() -> None:
     os.environ.setdefault("PYTHONHOME", sys.prefix)
     stub = application / "Contents" / "MacOS" / EXECUTABLE_NAME
     os.execv(stub, [str(stub), *sys.argv[1:]])
+
+
+def build_app(destination: Path | None = None) -> Path:
+    """Build `build/SyslogProbe.app` so it can be opened from Finder."""
+
+    return ensure_app(destination or app_bundle_path())
 
 
 def app_bundle_path() -> Path:
@@ -151,6 +169,7 @@ def ensure_app(destination: Path) -> Path:
         plistlib.dump(_info_plist(), handle, fmt=plistlib.FMT_XML)
     _write_icns(logo, resources / "AppIcon.icns")
     _compile_launcher(macos / EXECUTABLE_NAME)
+    _copy_package(resources / "syslogprobe")
     (resources / "build-stamp").write_text(stamp, encoding="utf-8")
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists():
@@ -166,9 +185,18 @@ def ensure_app(destination: Path) -> Path:
 
 
 def _stamp(logo: Path) -> str:
-    logo_hash = hashlib.sha256(logo.read_bytes()).hexdigest()
-    stub_hash = hashlib.sha256(_STUB_SOURCE.encode()).hexdigest()
-    return f"{sys.version}\n{logo_hash}\n{stub_hash}\n"
+    digest = hashlib.sha256()
+    digest.update(sys.version.encode())
+    digest.update(sys.prefix.encode())
+    digest.update(_STUB_SOURCE.encode())
+    digest.update(logo.read_bytes())
+    package = Path(__file__).resolve().parent
+    for path in sorted(package.rglob("*")):
+        if "__pycache__" in path.parts or path.suffix not in {".py", ".png"}:
+            continue
+        digest.update(path.relative_to(package).as_posix().encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest() + "\n"
 
 
 def _info_plist() -> dict[str, object]:
@@ -206,6 +234,20 @@ def _write_icns(logo: Path, destination: Path) -> None:
         _run(["iconutil", "-c", "icns", str(iconset), "-o", str(destination)])
 
 
+def _c_string(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def _copy_package(destination: Path) -> None:
+    source = Path(__file__).resolve().parent
+    shutil.copytree(
+        source,
+        destination,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
+    )
+
+
 def _compile_launcher(destination: Path) -> None:
     arch = platform.machine()
     if arch == "aarch64":
@@ -229,6 +271,7 @@ def _compile_launcher(destination: Path) -> None:
                 framework,
                 "-framework",
                 "Python",
+                f"-DPYTHONHOME={_c_string(sys.prefix)}",
                 "-o",
                 str(destination),
             ]
@@ -245,3 +288,7 @@ def _run(command: list[str]) -> None:
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or exc.stdout or "").strip()
         raise subprocess.CalledProcessError(exc.returncode, exc.cmd, exc.output, detail) from exc
+
+
+if __name__ == "__main__":
+    print(build_app())
