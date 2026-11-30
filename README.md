@@ -14,17 +14,13 @@ Python 3.11 or newer. No extra packages.
 python ./syslogprobe/app.py
 ```
 
-It listens on UDP and TCP port 514. Binding that port usually needs an administrator:
+It starts on UDP and TCP port 514. Binding that port usually needs an administrator:
 
 ```bash
 sudo python ./syslogprobe/app.py
 ```
 
-Choose another address or port when you do not want that:
-
-```bash
-python ./syslogprobe/app.py --host 127.0.0.1 --port 5514
-```
+Change the port or the protocol in the window. Type a new **Port** and press Return, or leave the field. **Listen** is TCP+UDP, TCP, or UDP, and the new choice applies as soon as you pick it. The listener restarts on its own. Messages already on screen stay.
 
 On macOS you can build an app and open it:
 
@@ -37,7 +33,7 @@ Close the window to quit.
 
 ## Use
 
-**Stop** and **Start** release and bind the port. Change **Port** and press Return, or pick **TCP+UDP**, **TCP**, or **UDP**. The listener restarts on its own, and messages already on screen stay.
+**Stop** and **Start** release and bind the current port.
 
 Type in the filter to keep matching rows. **Clear logs** empties the list. **Export CSV** writes the visible rows to the working directory.
 
