@@ -1,0 +1,7 @@
+# SyslogProbe runs on the Python 3.11+ standard library.
+# Tk ships with the standard macOS and Windows installers.
+# There are no third-party packages to install.
+#
+# Tests:
+#   python -m pip install "pytest>=8"
+#   python -m pytest
