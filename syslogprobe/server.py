@@ -12,14 +12,21 @@ from syslogprobe.model import SyslogMessage
 from syslogprobe.parser import parse_syslog
 
 MessageHandler = Callable[[SyslogMessage], None]
+LISTEN_MODES = ("both", "tcp", "udp")
 
 
 class SyslogServer:
-    """Listen for syslog on one host and port, over both UDP and TCP."""
+    """Listen for syslog on one host and port.
 
-    def __init__(self, host: str, port: int, on_message: MessageHandler) -> None:
+    `protocols` is `both` for UDP and TCP, or `tcp` / `udp` for one of them.
+    """
+
+    def __init__(self, host: str, port: int, on_message: MessageHandler, protocols: str = "both") -> None:
+        if protocols not in LISTEN_MODES:
+            raise ValueError(f"protocols must be one of {', '.join(LISTEN_MODES)}")
         self.host = host
         self.port = port
+        self.protocols = protocols
         self._on_message = on_message
         self.running = False
         self._udp: asyncio.DatagramTransport | None = None
@@ -30,24 +37,46 @@ class SyslogServer:
         if self.running:
             return
         loop = asyncio.get_running_loop()
-        transport, _protocol = await loop.create_datagram_endpoint(
-            lambda: _UdpProtocol(self._emit),
-            local_addr=(self.host, self.port),
-        )
+        transport: asyncio.DatagramTransport | None = None
         try:
-            tcp = await asyncio.start_server(self._handle_tcp, self.host, self.port)
+            if self.protocols in ("udp", "both"):
+                transport, _protocol = await loop.create_datagram_endpoint(
+                    lambda: _UdpProtocol(self._emit),
+                    local_addr=(self.host, self.port),
+                )
+            if self.protocols in ("tcp", "both"):
+                self._tcp = await asyncio.start_server(self._handle_tcp, self.host, self.port)
         except OSError:
-            transport.close()
+            if transport is not None:
+                await _await_udp_close(transport)
+            if self._tcp is not None:
+                self._tcp.close()
+                await self._tcp.wait_closed()
+                self._tcp = None
             raise
         self._udp = transport
-        self._tcp = tcp
         self.running = True
+
+    async def restart(self, port: int, protocols: str) -> None:
+        """Stop, then listen again on `port` with `protocols`."""
+
+        await self.stop()
+        if protocols not in LISTEN_MODES:
+            raise ValueError(f"protocols must be one of {', '.join(LISTEN_MODES)}")
+        if not 1 <= port <= 65535:
+            raise ValueError("port must be from 1 to 65535")
+        self.port = port
+        self.protocols = protocols
+        await self.start()
 
     async def stop(self) -> None:
         self.running = False
-        if self._udp is not None:
-            self._udp.close()
-            self._udp = None
+        udp = self._udp
+        self._udp = None
+        if udp is not None:
+            # close() only schedules the real socket close. Bind again before
+            # that runs and the same port is still in use.
+            await _await_udp_close(udp)
         writers = list(self._clients)
         for writer in writers:
             writer.close()
@@ -96,6 +125,22 @@ class SyslogServer:
             self._clients.discard(writer)
             if not writer.is_closing():
                 writer.close()
+
+
+async def _await_udp_close(transport: asyncio.DatagramTransport) -> None:
+    """Wait until `transport.close()` has closed the underlying socket."""
+
+    loop = asyncio.get_running_loop()
+    closed: asyncio.Future[None] = loop.create_future()
+    protocol = transport.get_protocol()
+
+    def connection_lost(_exc: BaseException | None) -> None:
+        if not closed.done():
+            closed.set_result(None)
+
+    protocol.connection_lost = connection_lost  # type: ignore[method-assign]
+    transport.close()
+    await closed
 
 
 class _UdpProtocol(asyncio.DatagramProtocol):

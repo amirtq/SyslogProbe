@@ -4,13 +4,18 @@ import argparse
 
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 514
+DEFAULT_PROTOCOL = "both"
 
 
 def main(argv: list[str] | None = None) -> None:
     args = _parse_args(argv)
+    if argv is None:
+        from syslogprobe.macosapp import relaunch_in_app_bundle
+
+        relaunch_in_app_bundle()
     from syslogprobe.app import SyslogProbeApp
 
-    SyslogProbeApp(host=args.host, port=args.port).run()
+    SyslogProbeApp(host=args.host, port=args.port, protocols=args.protocol).run()
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -27,7 +32,13 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--port",
         type=int,
         default=DEFAULT_PORT,
-        help="UDP and TCP port (default: %(default)s)",
+        help="port to bind (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--protocol",
+        choices=("both", "tcp", "udp"),
+        default=DEFAULT_PROTOCOL,
+        help="both for TCP+UDP, or tcp / udp (default: %(default)s)",
     )
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:

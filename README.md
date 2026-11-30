@@ -4,13 +4,16 @@ SyslogProbe listens for syslog and shows each message as it arrives in a small d
 
 The window opens in the center of the screen, in front of the other windows. After that it is a normal window: other windows can cover it. The listener starts on its own. The newest messages stay in view while you are already at the bottom of the list. Select an older row to hold your place.
 
+On macOS the logo is the application icon everywhere the system shows one: the Dock, Command-Tab, and Alt-Tab.
+
 Author: Amir Fouladvand
 
 ## The window
 
 ```text
 SyslogProbe   ●  0.0.0.0:514  udp+tcp                          Stop
-Filter host, priority, message                    Export CSV
+Port 514          Listen TCP+UDP
+Filter host, priority, message          Clear logs   Export CSV
 12:04:01  local0.err    router-1   link down on ge-0/0/1
 12:04:02  auth.info     host       accepted publickey for amir
 12:04:08  daemon.warning app       upstream timed out after 2s
@@ -18,9 +21,11 @@ local0.err  router-1  linkd  link down on ge-0/0/1
 3 received · listening
 ```
 
-The top row is the listener. **Stop** releases the port. **Start** binds it again. The status line shows the address, and whether UDP and TCP are listening.
+The top row is the listener. **Stop** releases the port. **Start** binds it again. The status line shows the address and whether it is listening on UDP, TCP, or both.
 
-Under that is the filter and **Export CSV**. The table columns are the time the message was received, the priority (`facility.severity`), the host, and the message text. The host column uses the host inside the syslog message. When that field is missing, it shows the sender's IP address.
+**Port** and **Listen** sit under that. Listen is TCP+UDP, TCP, or UDP. Choosing one restarts the listener immediately. A new port restarts it when you press Return or leave the field. Messages already on screen stay, and the previous port stops receiving. A port outside 1–65535 is rejected and the current listener stays up.
+
+Under that is the filter, **Clear logs**, and **Export CSV**. The table columns are the time the message was received, the priority (`facility.severity`), the host, and the message text. The host column uses the host inside the syslog message. When that field is missing, it shows the sender's IP address.
 
 The line under the table is the highlighted message in full: priority, host, application, and text. You can select and copy it. The bottom line is the count of messages on screen and whether the listener is running.
 
@@ -64,7 +69,8 @@ python ./syslogprobe/app.py --host 127.0.0.1 --port 5514
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--host` | `0.0.0.0` | Address to bind. `0.0.0.0` accepts syslog from other machines. `127.0.0.1` accepts it only from this one. |
-| `--port` | `514` | UDP and TCP port. Must be from 1 to 65535. |
+| `--port` | `514` | Port to bind. Must be from 1 to 65535. The same control is in the window. |
+| `--protocol` | `both` | `both` listens on TCP and UDP. `tcp` or `udp` listens on one. The window can change this while running. |
 
 `--help` prints the same options.
 
@@ -93,6 +99,8 @@ A device sends to this machine's address on UDP or TCP port 514. If you started 
 Type in the filter box. The list keeps a row only when every word you typed appears somewhere in that message: priority, facility, severity, host, application, process id, message id, sender, timestamp, or message text. Matching ignores case.
 
 `router link` keeps a row that contains both words, in any field. An empty filter shows everything again.
+
+**Clear logs** drops every message from this session, including rows hidden by the filter. The listener keeps running, and new messages show up as they arrive.
 
 **Export CSV** writes the rows currently on screen. An active filter limits the file to those rows.
 
@@ -126,6 +134,7 @@ These keys work while the message list has focus:
 | `s` | Start or stop the listener |
 | `/` | Move to the filter |
 | `Esc` | Clear the filter and return to the list |
+| `c` | Clear every message from this session |
 | `e` | Export the visible rows |
 
 ## Messages it accepts

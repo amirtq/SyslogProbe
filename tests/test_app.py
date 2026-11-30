@@ -29,6 +29,10 @@ def test_help_and_port_validation(capsys):
         main(["--port", "0"])
     assert info.value.code == 2
 
+    with pytest.raises(SystemExit) as info:
+        main(["--protocol", "icmp"])
+    assert info.value.code == 2
+
 
 def test_app_script_help():
     script = Path(__file__).resolve().parents[1] / "syslogprobe" / "app.py"
@@ -40,6 +44,7 @@ def test_app_script_help():
     )
     assert result.returncode == 0
     assert "--port" in result.stdout
+    assert "--protocol" in result.stdout
     assert "514" in result.stdout
 
 
@@ -100,6 +105,61 @@ def test_window_is_centered_on_top_and_lists_messages(tmp_path):
         _send(port, b"<13>1 - - - - - - after restart\n")
         _wait(app, lambda: len(app.tree.get_children()) == 4)
         assert app.toggle_button.cget("text") == "Stop"
+
+        app.filter_var.set("after restart")
+        assert len(app.tree.get_children()) == 1
+        app.clear_button.invoke()
+        assert app.messages == []
+        assert app.tree.get_children() == ()
+        assert "Cleared logs" in app.summary.cget("text")
+        app.filter_var.set("")
+        assert "0 received" in app.summary.cget("text")
+        assert "Waiting for syslog" in app.detail.get("1.0", "end")
+        _send(port, b"<13>1 - - - - - - after clear\n")
+        _wait(app, lambda: len(app.tree.get_children()) == 1)
+        assert "after clear" in _rows(app)[0]
+    finally:
+        app.close()
+
+
+def test_port_and_protocol_reload(tmp_path):
+    port = free_port()
+    app = SyslogProbeApp(host="127.0.0.1", port=port, export_dir=tmp_path)
+    app.open()
+    try:
+        _wait(app, lambda: app._server.running)
+        _send(port, b"<13>1 - - - - - - on the first port\n")
+        _wait(app, lambda: len(app.messages) == 1)
+
+        other = free_port()
+        app.port_var.set(str(other))
+        app._commit_port()
+        _wait(app, lambda: app.status.cget("text") == f"●  127.0.0.1:{other}  udp+tcp")
+        _send(port, b"<13>1 - - - - - - old port\n")
+        app.root.update()
+        time.sleep(0.1)
+        app.root.update()
+        assert len(app.messages) == 1
+        _send(other, b"<13>1 - - - - - - on the new port\n")
+        _wait(app, lambda: len(app.messages) == 2)
+
+        app.protocol_var.set("TCP")
+        app._commit_protocol()
+        _wait(app, lambda: app.status.cget("text") == f"●  127.0.0.1:{other}  tcp")
+        _send(other, b"<13>1 - - - - - - udp ignored\n")
+        app.root.update()
+        time.sleep(0.1)
+        app.root.update()
+        assert len(app.messages) == 2
+        _send_tcp(other, b"<14>1 - - - - - - tcp accepted\n")
+        _wait(app, lambda: len(app.messages) == 3)
+        assert "tcp accepted" in _rows(app)[-1]
+
+        app.port_var.set("0")
+        app._commit_port()
+        assert app._server.port == other
+        assert "1 to 65535" in app.summary.cget("text")
+        assert app.port_var.get() == str(other)
     finally:
         app.close()
 
@@ -107,6 +167,11 @@ def test_window_is_centered_on_top_and_lists_messages(tmp_path):
 def _send(port: int, payload: bytes) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.sendto(payload, ("127.0.0.1", port))
+
+
+def _send_tcp(port: int, payload: bytes) -> None:
+    with socket.create_connection(("127.0.0.1", port), timeout=1) as sock:
+        sock.sendall(payload)
 
 
 def _rows(app: SyslogProbeApp) -> list[str]:
